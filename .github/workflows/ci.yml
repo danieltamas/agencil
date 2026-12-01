@@ -8,6 +8,8 @@ permissions:
 jobs:
   check:
     runs-on: macos-15
+    # Finished runs took 17 to 45 minutes; a hang ends here, not at GitHub's 6-hour limit.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # Support/toolchain pins the Xcode build a release uses. CI takes that build when the
@@ -24,4 +26,9 @@ jobs:
           done
           [[ -n ${pick:-} ]] || { echo "no Xcode matching $want" >&2; exit 1; }
           echo "DEVELOPER_DIR=$pick/Contents/Developer" >> "$GITHUB_ENV"
-      - run: scripts/check.sh --scratch "$RUNNER_TEMP/agencil-build"
+      - run: |
+          echo "cores: $(sysctl -n hw.ncpu)"
+          scripts/check.sh --scratch "$RUNNER_TEMP/agencil-build"
+        env:
+          # The parallel pass prints stacks and fails when it runs past this (scripts/test.sh).
+          TEST_DEADLINE: "2400"

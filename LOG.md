@@ -1,3 +1,7 @@
+## Unreleased
+
+- CI on GitHub stops after 75 minutes instead of hanging for 6 hours, and a test pass that hangs prints its process tree and stacks before it fails. Agencil builds with Xcode 27.2 (Swift 6.4).
+
 ## 0.8.5 (2026-12-01)
 
 - Confined Codex seats start again: every ask with a repo failed with "codex exited with status 134". The seat's output log sat outside its sandbox, so Node (which starts Codex) could not check its own output and aborted. The log is now `seat.log` in the seat's run directory, opened without following links.

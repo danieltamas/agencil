@@ -19,9 +19,93 @@ done
 log="$scratch/last-run.log"
 mkdir -p "$scratch"
 
-if swift test "${extra[@]}" --scratch-path "$scratch" 2>&1 | tee "$log"; then
-  exit 0
+# TEST_DEADLINE (seconds, CI only) bounds the parallel pass. A pass that outlives it is a hang: the stacks and
+# the process tree are printed, the runner is killed and the gate fails without a rerun. A runner's output
+# reaches the CI log in bursts, so the log alone cannot name the test that hangs; the stacks can.
+deadline=${TEST_DEADLINE:-0}
+expired="$scratch/deadline-expired"
+rm -f "$expired"
+
+# Test brokers detach into their own session, so the runner's process group does not hold them. Only an
+# AgencilCLI executable under this scratch path is one; the path is compared literally, never as a pattern.
+test_brokers() {
+  local pid command
+  for pid in $(pgrep -x AgencilCLI); do
+    command=$(ps -o command= -p "$pid") || continue
+    if [[ $command == "$scratch"/*/AgencilCLI || $command == "$scratch"/*/AgencilCLI\ * ]]; then
+      echo "$pid"
+    fi
+  done
+}
+
+dump_and_kill() {
+  local pid brokers
+  echo "test.sh: the parallel pass outlived ${deadline}s; process tree and stacks follow" >&2
+  ps -axo pid,ppid,pgid,etime,command >&2
+  for pid in $(pgrep -g "$1"); do
+    sample "$pid" 3 -mayDie >&2 2>&1 || true
+  done
+  brokers=$(test_brokers)
+  for pid in $brokers; do
+    lsof -p "$pid" >&2 || true
+  done
+  # The whole group, so a process started during the dump goes too; brokers again, for the same reason.
+  kill -9 -- "-$1" 2>/dev/null || true
+  kill -9 $brokers $(test_brokers) 2>/dev/null || true
+}
+
+status=0
+if ((deadline == 0)); then
+  swift test "${extra[@]}" --scratch-path "$scratch" 2>&1 | tee "$log" || status=$?
+else
+  # The runner leads its own process group (job control on only while it starts), and the subshell joins tee, so
+  # the log is complete when the runner is reaped and a tee failure fails the pass, as the plain pipeline did.
+  # Outside the terminal's foreground group the runner misses a Ctrl-C, so the wrapper passes it on. A trap only
+  # records the signal and stops what has started; once both pids are known the stop is repeated and the wrapper
+  # exits, so a signal that lands before either `$!` is read leaves nothing running.
+  runner=
+  watchdog=
+  interrupted=0
+  stop() {
+    [[ -z $runner ]] || kill "-$1" -- "-$runner" 2>/dev/null || true
+    [[ -z $watchdog ]] || kill "$watchdog" 2>/dev/null || true
+  }
+  trap 'interrupted=130; stop INT' INT
+  trap 'interrupted=143; stop TERM' TERM
+  set -m
+  (swift test "${extra[@]}" --scratch-path "$scratch" 2>&1 | tee "$log") &
+  runner=$!
+  set +m
+  # Until the deadline, TERM ends the watchdog and its sleep. Past it, TERM is ignored: the expiry is recorded first
+  # and the dump and cleanup always run to the end. The sleep holds no output, so one that outlives a TERM between
+  # its start and `nap=$!` cannot keep the output pipe open.
+  (
+    nap=
+    trap '[[ -z $nap ]] || kill "$nap" 2>/dev/null || true; exit 0' TERM
+    sleep "$deadline" >/dev/null 2>&1 &
+    nap=$!
+    wait "$nap"
+    trap '' TERM
+    kill -0 "$runner" 2>/dev/null || exit 0
+    touch "$expired"
+    dump_and_kill "$runner"
+  ) &
+  watchdog=$!
+  ((interrupted == 130)) && stop INT
+  ((interrupted == 143)) && stop TERM
+  ((interrupted)) || wait "$runner" || status=$?
+  ((interrupted == 130)) && stop INT
+  ((interrupted == 143)) && stop TERM
+  kill "$watchdog" 2>/dev/null || true
+  wait "$watchdog" 2>/dev/null || true
+  trap - INT TERM
+  ((interrupted == 0)) || exit "$interrupted"
 fi
+if [[ -f $expired ]]; then
+  echo "test.sh: the parallel pass hung; not rerunning" >&2
+  exit 1
+fi
+((status)) || exit 0
 
 # A runner killed by a signal is a defect, not load: no test teardown ran, so every live test broker is orphaned.
 # A serial rerun that passes would hide it, so the gate fails here.

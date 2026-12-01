@@ -64,7 +64,7 @@ import SwiftUI
     private func watchSystem() {
         let workspace = NSWorkspace.shared.notificationCenter
         let distributed = DistributedNotificationCenter.default()
-        let pairs: [(NotificationCenter, Notification.Name, (MenuBarGlyphModel) -> Void)] = [
+        let pairs: [(NotificationCenter, Notification.Name, @MainActor @Sendable (MenuBarGlyphModel) -> Void)] = [
             (workspace, NSWorkspace.screensDidSleepNotification, { $0.asleep = true }),
             (workspace, NSWorkspace.screensDidWakeNotification, { $0.asleep = false }),
             (workspace, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, { _ in }),
