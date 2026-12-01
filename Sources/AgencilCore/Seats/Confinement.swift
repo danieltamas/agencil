@@ -99,10 +99,52 @@ enum Confinement {
             || credentials.contains { within(directory, $0) }
     }
 
+    /// The `.app` bundles the seat's developer tools will look in (docs/U41-SPEC.md): `/usr/bin/git` and its kin are
+    /// shims that run `xcrun`, which reads `DEVELOPER_DIR`, else the link `xcode-select -s` writes (owned by root).
+    /// The seat's environment carries `developerDirectory`, so these are the bundles its `xcrun` will use. Each is
+    /// judged by its resolved path, and a bundle in or above the home, in or above the Agencil home, or in or above a
+    /// credential folder gives nothing, never its parent instead.
+    static func developerBundles(environment: [String: String], selectLink: String = "/var/db/xcode_select_link",
+                                 brokerHome: String? = nil) -> [String] {
+        var bundles: [String] = []
+        for candidate in [environment["DEVELOPER_DIR"], selectLink].compactMap({ $0 }) {
+            if let bundle = developerBundle(candidate, environment: environment, brokerHome: brokerHome),
+               !bundles.contains(bundle) { bundles.append(bundle) }
+        }
+        return bundles
+    }
+
+    /// The absolute `<bundle>/Contents/Developer` for a `DEVELOPER_DIR` that yields a bundle. The seat gets this
+    /// spelling: it starts in the repo copy, where a relative or aliased value would name another place.
+    static func developerDirectory(environment: [String: String], brokerHome: String? = nil) -> String? {
+        environment["DEVELOPER_DIR"].flatMap { developerBundle($0, environment: environment, brokerHome: brokerHome) }
+            .map { $0 + developerSuffix }
+    }
+
+    private static let developerSuffix = "/Contents/Developer"
+
+    /// The bundle a developer directory names, in either form `xcrun` accepts: `<name>.app/Contents/Developer`, or
+    /// the bundle `<name>.app` itself when it holds `Contents/Developer`.
+    private static func developerBundle(_ candidate: String, environment: [String: String], brokerHome: String?) -> String? {
+        guard !candidate.isEmpty, let resolved = realpath(candidate, nil) else { return nil }
+        let path = String(cString: resolved)
+        free(resolved)
+        let bundle = path.hasSuffix(developerSuffix) ? String(path.dropLast(developerSuffix.count)) : path
+        var isDirectory: ObjCBool = false
+        guard bundle.hasSuffix(".app"), (bundle as NSString).lastPathComponent != ".app",
+              FileManager.default.fileExists(atPath: bundle + developerSuffix, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        let home = Self.home(environment: environment)
+        let agencilHome = real(brokerHome ?? environment["AGENCIL_HOME"] ?? home + "/.agencil")
+        guard !tooBroad(bundle, home: home, brokerHome: agencilHome),
+              bundle != agencilHome, !bundle.hasPrefix(agencilHome + "/") else { return nil }
+        return bundle
+    }
+
     /// `egressPort` set: the seat's commands inherit this profile (docs/U38-SPEC.md), so its only network is the broker's
     /// proxy on that loopback port. Nil: the harness keeps its commands off the network itself.
     static func profile(copy: String, runDirectory: String, executable: String, harness: String, home: String, brokerHome: String,
-                        egressPort: Int? = nil) -> String {
+                        egressPort: Int? = nil, developerBundles: [String] = []) -> String {
         let network = egressPort.map { "(allow network-outbound (remote tcp \"localhost:\($0)\"))" } ?? "(allow network*)"
         let named = [copy, runDirectory] + (harnessConfig[harness] ?? []).map { home + "/" + $0 }
         let copy = real(copy), run = real(runDirectory)
@@ -113,7 +155,7 @@ enum Confinement {
         let granted = executableDirectories.filter { !tooBroad($0, home: home, brokerHome: brokerHome) && $0 != linkedModules }
         // A refused directory still leaves the executable itself readable, or the seat could not start at all.
         let executableFiles = granted.count == executableDirectories.count ? [] : Array(Set([executable, real(executable)])).sorted()
-        let reads = Array(Set(named.map(real) + granted)).sorted() + systemReadable
+        let reads = Array(Set(named.map(real) + granted + developerBundles)).sorted() + systemReadable
         // A named path that is a link is read through its own node first: that node alone, in the kernel's spelling.
         let linkNodes = Array(Set(named.map(inResolvedFolder)).subtracting(reads)).sorted()
         // The walk is allowed along both spellings of a path: a link such as /tmp is read before it is followed.
@@ -145,10 +187,10 @@ enum Confinement {
 
     /// The argv that starts `argv` under the profile written to the run directory.
     static func wrap(_ argv: [String], launcher: String, copy: URL, runDirectory: URL, harness: String, home: String, brokerHome: String,
-                     egressPort: Int? = nil) throws -> [String] {
+                     egressPort: Int? = nil, developerBundles: [String] = []) throws -> [String] {
         let file = runDirectory.appendingPathComponent("confine.sb")
         let text = profile(copy: copy.path, runDirectory: runDirectory.path, executable: argv[0], harness: harness, home: home, brokerHome: brokerHome,
-                           egressPort: egressPort)
+                           egressPort: egressPort, developerBundles: developerBundles)
         try text.write(to: file, atomically: true, encoding: .utf8)
         return [launcher, "-f", file.path] + argv
     }

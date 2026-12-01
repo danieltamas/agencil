@@ -1,6 +1,7 @@
 ## Unreleased
 
 - CI on GitHub stops after 75 minutes instead of hanging for 6 hours, and a test pass that hangs prints its process tree and stacks before it fails. Agencil builds with Xcode 27.2 (Swift 6.4).
+- Confined seats can run `git` and the other developer tools when Xcode is not at `/Applications/Xcode.app` (an `xcodes` install, Xcode-beta, a renamed copy): the seat's sandbox now also reads the Xcode bundle that `DEVELOPER_DIR` or `xcode-select` points at. Before, every such tool failed inside the seat with "xcrun: error" (U41).
 
 ## 0.8.5 (2026-12-01)
 

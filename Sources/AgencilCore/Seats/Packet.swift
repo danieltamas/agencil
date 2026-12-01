@@ -98,13 +98,18 @@ extension Broker {
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let home = Confinement.home(environment: environment)
         let egressPort = try egressPort(for: harness)
+        let bundles = Confinement.developerBundles(environment: environment, brokerHome: directory.path)
         let argv = try Confinement.wrap(invocation.argv, launcher: launcher, copy: copy, runDirectory: runDirectory, harness: harness,
-                                        home: home, brokerHome: directory.path, egressPort: egressPort)
+                                        home: home, brokerHome: directory.path, egressPort: egressPort, developerBundles: bundles)
         // Claude ignores TMPDIR and makes /tmp/claude-<uid>, which the profile denies, unless CLAUDE_CODE_TMPDIR names a place.
         let temporaryEnvironment = ["TMPDIR": temporary.path, "CLAUDE_CODE_TMPDIR": temporary.path]
         var confinedEnvironment = temporaryEnvironment.merging(egressPort.map(Egress.environment(port:)) ?? [:]) { _, mine in mine }
         if let seatHome = try SeatHome.prepare(harness: harness, runDirectory: runDirectory, home: home) {
             confinedEnvironment.merge(seatHome) { _, mine in mine }
+        }
+        // The seat starts in the copy: it gets the absolute spelling of the developer directory the profile grants.
+        if let developer = Confinement.developerDirectory(environment: environment, brokerHome: directory.path) {
+            confinedEnvironment["DEVELOPER_DIR"] = developer
         }
         // Outside the sandbox Claude reads its own Keychain login; inside it, the broker passes the token (docs/U39-SPEC.md).
         let login = harness == "claude" ? try ClaudeLogin.secretEnvironment(environment: environment) : [:]
