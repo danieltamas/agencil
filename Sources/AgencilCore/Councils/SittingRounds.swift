@@ -62,7 +62,9 @@ extension Broker {
     /// ended, and so is everything still running when the sitting is stopped or runs out of time.
     private func watch(_ s: SittingRun, seat: Seat, thread: String) -> Outcome {
         let limit = s.council.silentAfter * Double(seat.capSeconds)
-        let answer = directory.appendingPathComponent("runs/\(thread)-1/answer.txt").path
+        let run = directory.appendingPathComponent("runs/\(thread)-1")
+        let answer = run.appendingPathComponent("answer.txt").path
+        let log = Self.seatLog(in: run).path
         var ending: Outcome?
         var seen = -1
         var lastChange = Date()
@@ -82,8 +84,8 @@ extension Broker {
             }
             if ending == nil {
                 if s.locked({ s.stopped }) { ending = .stopped } else if Date() >= s.deadline { ending = .deadline }
-                else if let launch = exchange.launchID, seat.harness != "ollama" {
-                    let grown = size(directory.appendingPathComponent("runs/\(launch).log").path) + size(answer)
+                else if exchange.launchID != nil, seat.harness != "ollama" {
+                    let grown = size(log) + size(answer)
                     if grown != seen { seen = grown; lastChange = Date() }
                     else if Date().timeIntervalSince(lastChange) > limit { ending = .silent }
                 }

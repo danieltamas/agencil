@@ -79,13 +79,14 @@ extension Broker {
             }
         }
         if let output = request["stdout"] as? String { tracking.withLock { outputs[launch.id] = output } }
+        let log = request["log"] as? String ?? directory.appendingPathComponent("runs/\(launch.id).log").path
         if let secret = request["secret_env"] as? [String: String] { tracking.withLock { secretEnvironments[launch.id] = secret } }
         let pending = PendingLaunch()
         tracking.withLock { waiting[launch.nonce] = pending }
         defer { tracking.withLock { _ = waiting.removeValue(forKey: launch.nonce) } }
 
         let pid: Int32
-        do { pid = try spawnLauncher(launch) } catch {
+        do { pid = try spawnLauncher(launch, log: log) } catch {
             try? store.finish(id: launch.id, state: .interrupted)
             throw error
         }
@@ -162,20 +163,21 @@ extension Broker {
         killpg(run.pgid, SIGTERM)
     }
 
-    private func spawnLauncher(_ launch: Launch) throws -> Int32 {
+    /// `log` takes the launcher's stdout and stderr; a seat's is in its run directory (Asks.seatLog), which a confined
+    /// seat can fstat. It is opened without following a link, so a planted one cannot redirect writes to an owner file.
+    private func spawnLauncher(_ launch: Launch, log: String) throws -> Int32 {
         guard let executable = launcherExecutable ?? Bundle.main.executablePath ?? CommandLine.arguments.first else {
             throw Failure(message: "cannot locate the Agencil executable")
         }
-        let logs = directory.appendingPathComponent("runs")
+        let logs = URL(fileURLWithPath: log).deletingLastPathComponent()
         try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let log = logs.appendingPathComponent("\(launch.id).log").path
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
         posix_spawn_file_actions_init(&actions); defer { posix_spawn_file_actions_destroy(&actions) }
         posix_spawnattr_init(&attributes); defer { posix_spawnattr_destroy(&attributes) }
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 1, log, O_WRONLY | O_CREAT | O_APPEND, 0o600)
-        posix_spawn_file_actions_addopen(&actions, 2, log, O_WRONLY | O_CREAT | O_APPEND, 0o600)
+        posix_spawn_file_actions_addopen(&actions, 1, log, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600)
+        posix_spawn_file_actions_addopen(&actions, 2, log, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600)
         // Own session (so its own process group, pgid = pid) from birth: a group in another session is never
         // orphaned by the broker dying, so the kernel does not hang up a stopped seat. No descriptor but 0-2 (the
         // lock and the socket stay with the broker).

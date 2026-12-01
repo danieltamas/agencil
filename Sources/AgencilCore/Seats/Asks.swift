@@ -161,6 +161,7 @@ extension Broker {
             let runDirectory = directory.appendingPathComponent("runs").appendingPathComponent("\(thread.id)-\(exchange.seq)")
             try FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let answerFile = runDirectory.appendingPathComponent("answer.txt").path
+            let seatLog = Self.seatLog(in: runDirectory).path
             let seat = resolved.seat
             let packet = try packet(seat: seat, runDirectory: runDirectory, repo: repo, question: question, files: files, transcript: transcript,
                                 snapshot: snapshot, verbatim: verbatim, images: images)
@@ -224,6 +225,8 @@ extension Broker {
             var launchRequest: [String: Any] = ["argv": invocation.argv, "cwd": workingDirectory,
                                                 "env": invocation.environment.merging(["PWD": workingDirectory, "PATH": seatPath]) { _, mine in mine },
                                                 "reservation": ["seconds": seat.capSeconds]]
+            // The seat's stderr goes into its own run directory: a confined harness must be able to fstat it (node aborts at start otherwise).
+            launchRequest["log"] = seatLog
             if invocation.stdoutIsAnswer { launchRequest["stdout"] = answerFile }
             else if invocation.usage == .codexEvents { launchRequest["stdout"] = UsageFormat.eventsFile(besides: answerFile) }
             // The token reaches the seat's environment but never the ledger, which keeps launch environments in clear.
@@ -251,7 +254,7 @@ extension Broker {
             guard let launchID = started["run"] as? String else { return fail("the seat could not be started") }
             // A stop that arrived before the launch was attached found nothing to end; end it now.
             if tracking.withLock({ stoppedThreads.contains(key) }), let run = tracking.withLock({ tracked[launchID] }) { terminate(run) }
-            Thread.detachNewThread { [self] in complete(thread: thread, seq: exchange.seq, launchID: launchID, answerFile: answerFile, seat: seat, began: began, usage: invocation.usage) }
+            Thread.detachNewThread { [self] in complete(thread: thread, seq: exchange.seq, launchID: launchID, answerFile: answerFile, log: seatLog, seat: seat, began: began, usage: invocation.usage) }
             return reply(thread, awaiting: exchange.seq, wait: wait)
         } catch {
             // Setup failed before any seat ran: the exchange must not stay asking and block every follow-up.
@@ -264,7 +267,7 @@ extension Broker {
     }
 
     /// Waits for the seat's leader to exit, ends whatever it left in the group, and records what it answered.
-    private func complete(thread: ThreadRecord, seq: Int, launchID: String, answerFile: String, seat: Seat, began: Date, usage format: UsageFormat?) {
+    private func complete(thread: ThreadRecord, seq: Int, launchID: String, answerFile: String, log: String, seat: Seat, began: Date, usage format: UsageFormat?) {
         var status: Int32?
         var ranFor = 0.0
         while true {
@@ -302,16 +305,19 @@ extension Broker {
             }
         } else {
             let stated = format.flatMap { UsageCapture.failure($0, answerFile: answerFile) }.map { String($0.prefix(200)) }
-            let detail = (stated ?? lastLine(ofLog: launchID)).map { ": \($0)" } ?? ""
+            let detail = (stated ?? lastLine(ofLog: log)).map { ": \($0)" } ?? ""
             let code = status.map { "status \($0)" } ?? "an unknown status"
             finishExchange(thread: thread.id, seq: seq, state: .failed, answer: nil, reason: "\(seat.harness) exited with \(code)\(detail)")
         }
     }
 
-    func lastLine(ofLog launchID: String) -> String? {
-        let log = directory.appendingPathComponent("runs/\(launchID).log")
-        // The seat writes this log through its stderr, so only its end is read: a flooded log cannot exhaust memory.
-        guard let tail = SafeRead.tail(log.path, count: 64 << 10) else { return nil }
+    /// Where a seat run's stderr goes: inside the run directory, which a confined seat may read and write.
+    static func seatLog(in runDirectory: URL) -> URL { runDirectory.appendingPathComponent("seat.log") }
+
+    func lastLine(ofLog log: String) -> String? {
+        // The seat writes this log through its stderr and can replace it, so only its end is read, without following
+        // a link: a flooded log cannot exhaust memory and a planted link cannot leak an owner file into the reason.
+        guard let tail = SafeRead.tail(log, count: 64 << 10) else { return nil }
         let text = String(decoding: tail, as: UTF8.self)
         return text.split(separator: "\n").last.map { String($0.prefix(200)) }
     }
