@@ -63,17 +63,21 @@ extension Broker {
     func removeStrandedCopies(except asking: Set<String>) {
         let runs = directory.appendingPathComponent("runs")
         for name in (try? FileManager.default.contentsOfDirectory(atPath: runs.path)) ?? [] where name.hasPrefix("th_") && !asking.contains(name) {
-            try? FileManager.default.removeItem(at: runs.appendingPathComponent(name + "/copy"))
-            SeatHome.remove(runDirectory: runs.appendingPathComponent(name))
+            reportLeft(RunsTree.removeRunChildren(runs: runs, run: name, ["copy", SeatHome.folder]), run: name)
         }
     }
 
     /// Removes the exported repo and the seat's own home (its login copy included) of an exchange that has ended,
-    /// whatever its outcome.
+    /// whatever its outcome. The seat could write its run directory, so the delete never follows a link it left.
     func removeCopy(thread: String, seq: Int) {
-        let run = directory.appendingPathComponent("runs/\(thread)-\(seq)")
-        SeatHome.remove(runDirectory: run)
-        try? FileManager.default.removeItem(at: run.appendingPathComponent("copy"))
+        let run = "\(thread)-\(seq)"
+        reportLeft(RunsTree.removeRunChildren(runs: directory.appendingPathComponent("runs"), run: run, [SeatHome.folder, "copy"]), run: run)
+    }
+
+    /// A seat can build a tree the cleanup cannot finish (deeper than RunsTree.removalDepth); what stays is said, not hidden.
+    private func reportLeft(_ left: Int, run: String) {
+        guard left > 0 else { return }
+        FileHandle.standardError.write(Data("agencil: cleanup of run \(run) left \(left) entries or subtrees in place\n".utf8))
     }
 }
 

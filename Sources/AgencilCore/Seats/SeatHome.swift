@@ -28,11 +28,13 @@ enum SeatHome {
     /// Larger than any login or model catalog: a seed over it is not copied. A seed that is a link, sits under a linked
     /// folder, is missing or is not a regular file copies nothing either, and the seat then runs without it.
     private static let seedLimit = 32 << 20
+    /// The seat's home inside its run directory; Packet removes it when the exchange ends.
+    static let folder = "home"
 
     static func prepare(harness: String, runDirectory: URL, home: String) throws -> [String: String]? {
         guard let folders = layouts[harness] else { return nil }
         let manager = FileManager.default
-        let root = runDirectory.appendingPathComponent("home")
+        let root = runDirectory.appendingPathComponent(Self.folder)
         var environment: [String: String] = [:]
         for folder in folders {
             let seatFolder = root.appendingPathComponent(folder.directory)
@@ -50,9 +52,5 @@ enum SeatHome {
             environment[folder.variable] = seatFolder.path
         }
         return environment
-    }
-
-    static func remove(runDirectory: URL) {
-        try? FileManager.default.removeItem(at: runDirectory.appendingPathComponent("home"))
     }
 }

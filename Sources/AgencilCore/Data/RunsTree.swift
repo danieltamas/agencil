@@ -32,9 +32,15 @@ enum RunsTree {
         throw failure("cannot open \(name)")
     }
 
-    static func entries(of directory: Int32) throws -> [Entry] {
+    /// The names in `directory`, sorted, without reading any entry's metadata.
+    static func names(of directory: Int32) throws -> [String] {
         let copy = dup(directory)
-        guard copy >= 0, let stream = fdopendir(copy) else { throw failure("cannot read a directory") }
+        guard copy >= 0 else { throw failure("cannot read a directory") }
+        guard let stream = fdopendir(copy) else {
+            let error = failure("cannot read a directory")
+            close(copy)
+            throw error
+        }
         defer { closedir(stream) }
         var names: [String] = []
         while let item = readdir(stream) {
@@ -43,7 +49,11 @@ enum RunsTree {
             }
             if name != "." && name != ".." { names.append(name) }
         }
-        return try names.sorted().compactMap { name in
+        return names.sorted()
+    }
+
+    static func entries(of directory: Int32) throws -> [Entry] {
+        return try names(of: directory).compactMap { name in
             var info = stat()
             guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
                 if errno == ENOENT { return nil }
@@ -65,6 +75,59 @@ enum RunsTree {
             }
         }
         return total
+    }
+
+    /// Deeper than any repo export or harness home; a seat-built tree past it is left, and reported, rather than
+    /// letting it spend one broker descriptor and stack frame per level.
+    static let removalDepth = 64
+
+    /// One path component: never empty, `.`, `..`, or holding a slash or NUL, so `openat` cannot leave its folder.
+    static func isComponent(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.utf8.contains(0)
+    }
+
+    /// Deletes `name` in `parent` and everything below it, returning how many entries or subtrees it had to leave (a count of failures, not of files). A symlink,
+    /// at any depth, is unlinked itself and never followed, so a seat that swaps an entry for a link cannot point the
+    /// delete at an owner folder. A folder the seat locked (mode 000, not writable) is opened up by descriptor first, and
+    /// one entry that resists does not stop its siblings from going.
+    static func removeTree(_ parent: Int32, _ name: String, depth: Int = 0) -> Int {
+        guard isComponent(name) else { return 1 }
+        if unlinkat(parent, name, 0) == 0 || errno == ENOENT { return 0 }
+        guard errno == EPERM || errno == EISDIR, depth < removalDepth else { return 1 }
+        // Chmods the entry itself, never a link's target: a link swapped in here gets its own mode changed, harmlessly.
+        _ = fchmodat(parent, name, 0o700, AT_SYMLINK_NOFOLLOW)
+        guard let child = try? openChild(parent, name) else { return unlinkat(parent, name, 0) == 0 || errno == ENOENT ? 0 : 1 }
+        var left = 0
+        do {
+            defer { close(child) }
+            // Names only: an entry whose metadata the seat hid must not keep its siblings (the login copy) from going.
+            if let below = try? names(of: child) {
+                for name in below { left += removeTree(child, name, depth: depth + 1) }
+            } else {
+                left += 1
+            }
+        }
+        if unlinkat(parent, name, AT_REMOVEDIR) == 0 || errno == ENOENT { return left }
+        return left + 1
+    }
+
+    /// Deletes the children `names` (each one path component) of the run directory `run` under `runs`, returning how
+    /// many entries or subtrees were left (0 when the run or `runs` is missing; all of `names` when either cannot be
+    /// opened). A run directory replaced by a link, or by anything but a plain directory, is left alone:
+    /// what it points to is not the seat's to have cleaned.
+    @discardableResult
+    static func removeRunChildren(runs: URL, run: String, _ names: [String]) -> Int {
+        guard isComponent(run), names.allSatisfy(isComponent) else { return names.count }
+        // Missing (or swapped for a link) is nothing to clean; failing to open is reported as left, never as done.
+        do {
+            guard let root = try open(runs.path) else { return 0 }
+            defer { close(root) }
+            guard let folder = try openChild(root, run) else { return 0 }
+            defer { close(folder) }
+            return names.reduce(0) { $0 + removeTree(folder, $1) }
+        } catch {
+            return names.count
+        }
     }
 
     /// Deletes the regular files of `entries` (and of the directories below) last modified before `cutoff`, and removes
