@@ -1,4 +1,4 @@
-## Unreleased
+## 0.8.5 (2026-12-01)
 
 - Confined Codex seats start again: every ask with a repo failed with "codex exited with status 134". The seat's output log sat outside its sandbox, so Node (which starts Codex) could not check its own output and aborted. The log is now `seat.log` in the seat's run directory, opened without following links.
 - A confined seat can no longer make Agencil delete the owner's folders: by replacing its run directory (or its `copy` or `home`) with a link, it could point the end-of-run cleanup at a `copy` or `home` folder elsewhere. Cleanup now walks the run directory by file descriptor, never follows a link, and skips a run directory that is no longer a plain folder. A folder the seat locked is opened up first, one stuck entry no longer stops the rest, a tree deeper than 64 levels is left rather than exhausting the broker, and anything left is reported.
