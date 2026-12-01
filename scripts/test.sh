@@ -38,19 +38,50 @@ test_brokers() {
   done
 }
 
+descendants() {
+  local child
+  for child in $(pgrep -P "$1"); do
+    echo "$child"
+    descendants "$child"
+  done
+}
+
+# swift-test starts the test helper in a process group of its own, so the runner's group alone misses the
+# process that runs the tests: the tree is the group plus every descendant.
+runner_tree() {
+  { pgrep -g "$1" || true; descendants "$1"; } | sort -un
+}
+
 dump_and_kill() {
-  local pid brokers
+  local pid brokers tree
   echo "test.sh: the parallel pass outlived ${deadline}s; process tree and stacks follow" >&2
   ps -axo pid,ppid,pgid,etime,command >&2
-  for pid in $(pgrep -g "$1"); do
+  tree=$(runner_tree "$1")
+  for pid in $tree; do
     sample "$pid" 3 -mayDie >&2 2>&1 || true
   done
   brokers=$(test_brokers)
   for pid in $brokers; do
     lsof -p "$pid" >&2 || true
   done
-  # The whole group, so a process started during the dump goes too; brokers again, for the same reason.
+  # Every pid seen is kept, since one whose parent exits leaves the tree. The tree is stopped before the last look,
+  # so it cannot start a process that escapes it; then every group it leads is killed, and the brokers again.
+  # Repeated until a pass finds nothing new: each pass stops every known pid and its group, then adds the
+  # descendants of all of them, so a child of an orphaned descendant is found too.
+  local next pass
+  kill -STOP -- "-$1" 2>/dev/null || true
+  for pass in 1 2 3 4 5 6 7 8; do
+    for pid in $tree; do
+      kill -STOP -- "-$pid" "$pid" 2>/dev/null || true
+    done
+    next=$(printf '%s\n' $tree $(runner_tree "$1") $(for pid in $tree; do descendants "$pid"; done) | sed '/^$/d' | sort -un)
+    [[ $next != "$tree" ]] || break
+    tree=$next
+  done
   kill -9 -- "-$1" 2>/dev/null || true
+  for pid in $tree; do
+    kill -9 -- "-$pid" "$pid" 2>/dev/null || true
+  done
   kill -9 $brokers $(test_brokers) 2>/dev/null || true
 }
 
