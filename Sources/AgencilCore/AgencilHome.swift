@@ -10,7 +10,9 @@ public struct AgencilHome: Sendable {
     /// `AGENCIL_HOME` in `environment` wins over `directory`.
     public init(directory: URL, environment: [String: String]) throws {
         if let override = environment["AGENCIL_HOME"], !override.isEmpty {
-            self.directory = URL(fileURLWithPath: override)
+            // Marked a directory up front: without it, Foundation decides by whether the path exists yet, and the
+            // same home compares unequal before and after it is created.
+            self.directory = URL(fileURLWithPath: override, isDirectory: true)
         } else {
             self.directory = directory
         }
