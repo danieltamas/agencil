@@ -54,25 +54,6 @@ import Testing
         }
     }
 
-    // Acceptance 9: measure the row-control kit as in the panel layout suite.
-    @Test func setupRowControlsMeasure28PointsInEveryLook() {
-        let previous = Appearance.shared.look
-        defer { Appearance.shared.look = previous }
-        #expect(Size.control == 28)
-        #expect(!KitGallery.controls.isEmpty)
-        for look in Look.allCases {
-            Appearance.shared.look = look
-            for title in ["Recheck", "Create seats", "Create council", "Skip", "Create routes", "Open Settings", "Close"] {
-                let size = HouseRender.fittingSize(of: ChipButton(title: title) {})
-                #expect(abs(size.height - 28) <= tolerance, "\(look), \(title): \(size)")
-            }
-            for control in KitGallery.controls {
-                let size = HouseRender.fittingSize(of: control.view)
-                #expect(abs(size.height - 28) <= tolerance, "\(look), \(control.name): \(size)")
-            }
-        }
-    }
-
     private func assertRender<V: View>(_ view: V, look: Look, size: CGSize) throws {
         let measured = HouseRender.fittingSize(of: view, width: size.width, height: size.height)
         #expect(abs(measured.width - size.width) <= tolerance)

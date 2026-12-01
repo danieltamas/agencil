@@ -2,24 +2,6 @@ import Foundation
 import Testing
 
 @Suite(.serialized) struct U7aVerdictAcceptanceTests {
-    @Test func synthesizerFailureWinsOverAllApprovals() throws {
-        let r = try U7aRig(); try r.configure(u7aCouncil(["synthesizer": "d"]))
-        try r.put("d.synthesis.fail")
-        let v = try r.decided("INCOMPLETE", "synthesizer failed")
-        #expect(try r.sql("SELECT reason FROM preflights WHERE seat='d';") == "ok\n")
-        #expect(r.observations("d", "synthesis").count == 1)
-        for row in try r.rows(v, "votes") {
-            #expect(row["valid"] as? Bool == true); #expect(row["vote"] as? String == "approve")
-        }
-    }
-    @Test func unparsableSynthesizerIsIncomplete() throws {
-        let r = try U7aRig(); try r.configure(u7aCouncil(["synthesizer": "d"]))
-        try r.reply("d", "synthesis", "garbage"); try r.reply("d", "synthesis.retry", "garbage")
-        _ = try r.decided("INCOMPLETE", "synthesizer failed")
-        #expect(try r.sql("SELECT reason FROM preflights WHERE seat='d';") == "ok\n")
-        #expect(r.observations("d", "synthesis").count == 2)
-        #expect(try r.sql("SELECT count(*) FROM seat_runs WHERE seat='d' AND exit_code=0;") == "0\n")
-    }
     @Test func synthesizerFailingProbeRefusesBeforeApprovals() throws {
         let r = try U7aRig(); try r.configure(u7aCouncil(["synthesizer": "d"]))
         try r.put("opencode.ask.fail")
@@ -30,7 +12,10 @@ import Testing
     @Test func quorumLossWinsOverHighRiskIndependence() throws {
         let r = try U7aRig(); try r.configure(u7aCouncil(["high_risk": true]))
         for seat in ["a", "b"] { try r.reply(seat, u7aAnswer("abstain")) }
-        _ = try r.decided("INCOMPLETE", "quorum")
+        let v = try r.decided("INCOMPLETE", "quorum")
+        let id = try #require(v["sitting"] as? String)
+        let result = try r.verdict(r.cli(["result", id, "--wait", "15"], exit: 2))
+        #expect(result["verdict"] as? String == "INCOMPLETE")
     }
     @Test func highRiskFlagWinsOverAnyBlocker() throws {
         let r = try U7aRig(); try r.configure(u7aCouncil(["high_risk": true, "rule": "any_blocker"]))

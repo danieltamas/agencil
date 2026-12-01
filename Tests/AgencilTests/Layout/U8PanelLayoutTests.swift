@@ -150,20 +150,15 @@ import Testing
     @Test func rowControlsAre28PointsInEveryLook() {
         let previous = Appearance.shared.look
         defer { Appearance.shared.look = previous }
-        // Row actions use the same kit controls as the rendered panel. Cover both
-        // destructive and ordinary variants, including the in-flight Stop label.
-        let actions = ["Stop", "Stopping...", "Rerun with other seats", "Open report",
-                       "Copy verdict JSON", "Confirm", "Dismiss", "Will fix", "Continue in Terminal"]
+        // One label per destructive/ordinary branch; ChipButton fixes the height.
+        // HouseKitLayoutTests.panelAndControlsInEveryLook owns the kit-wide matrix.
+        let actions = ["Stop", "Rerun with other seats"]
         for look in Look.allCases {
             Appearance.shared.look = look
             for title in actions {
                 let control = ChipButton(title: title, destructive: title == "Stop") {}
                 let size = HouseRender.fittingSize(of: control)
                 #expect(abs(size.height - 28) <= tolerance, "\(look) \(title): \(size)")
-            }
-            for control in KitGallery.controls {
-                let size = HouseRender.fittingSize(of: control.view)
-                #expect(abs(size.height - 28) <= tolerance, "\(look) \(control.name): \(size)")
             }
         }
     }

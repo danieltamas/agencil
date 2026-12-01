@@ -40,9 +40,11 @@ struct U25R3ChargeAcceptanceTests {
         let rig = try heldAsk(plan: "free", budgets: [u6cBudget(dollars: 0, tokens: 100000)])
         try rig.configure(seat("credit"), budgets: [u6cBudget(dollars: 0, tokens: 100000)])
         try settled(rig)
+        try brokerPoll(15) { try rig.sql("SELECT state FROM exchanges;") == "answered\n" }
         #expect(try rig.sql("SELECT basis, charged_dollars, charged_tokens FROM reservations;") == "provider|0.0|11\n")
         let budget = try #require(rig.budgets().first)
         #expect(try u6cNumber(budget, "spent_dollars") == 0)
+        #expect(try u6cNumber(budget, "reserved_dollars") == 0)
     }
 
     @Test func paidSeatLaterConfiguredFreeStillChargesTheReportedDollars() throws {
@@ -80,6 +82,7 @@ struct U25R3ChargeAcceptanceTests {
         defer { brokerGroupCleanup(pid); Darwin.kill(pid, SIGKILL) }
         try writeReport(rig)
         try rig.configure(seat("credit"), budgets: budgets)
+        #expect(try u6cNumber(#require(rig.budgets().first), "reserved_tokens") > 0)
         rig.base.broker?.kill(); _ = try rig.base.broker?.finish()
         rig.base.broker = try rig.home.serve(["AGENCIL_TEST_SEAMS": "1", "AGENCIL_TEST_RECOVERY_HOLD": "1",
                                              "AGENCIL_PATH_PREFIX": rig.base.bin.path])
@@ -87,6 +90,8 @@ struct U25R3ChargeAcceptanceTests {
         try brokerPoll(12) { try u6cNumber(#require(rig.budgets().first), "reserved_tokens") == 0 }
         let after = try #require(rig.budgets().first)
         #expect(try u6cNumber(after, "spent_dollars") == 0)
+        #expect(try u6cNumber(after, "reserved_dollars") == 0)
+        try brokerPoll(12) { try rig.sql(".dump runs").contains("interrupted") }
         #expect(try rig.sql("SELECT basis, charged_dollars, charged_tokens FROM reservations;") == "provider|0.0|11\n")
     }
 }

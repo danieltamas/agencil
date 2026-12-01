@@ -10,12 +10,8 @@ struct U25R2PreflightAcceptanceTests {
         ("database is locked", "busy", 0),
         ("unknown model harbor-model", "model_unavailable", 0),
         ("You've hit your usage limit, try again at Oct 9", "usage_limit", 0),
-        ("Sure, here you go", "error", 0),
         ("OK, done", "error", 0),
-        ("Okay", "error", 0),
         ("ok.", "ok", 1),
-        ("OK!", "ok", 1),
-        ("Ok", "ok", 1),
     ])
     func exitZeroReplyIsClassifiedByWhatItSays(reply: String, reason: String, okCount: Int) throws {
         let r = try U25Rig()

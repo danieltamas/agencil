@@ -100,10 +100,6 @@ import Testing
         #expect(r.observations("opencode", "ask").count == 1)
         #expect(try r.sql("SELECT seat,reason FROM preflights ORDER BY seat;") == "b|ok\nc|ok\nd|ok\n")
     }
-    @Test func noConfiguredSynthesizerSkipsSynthesisAndFirstVerdictRow() throws {
-        let r = try U7aRig(); _ = try r.decided("PASS")
-        #expect(r.observations(nil, "synthesis").isEmpty)
-    }
     private func unknown(_ vendor: String?, highRisk: Bool) throws {
         let r = try U7aRig(); try r.configure(u7aCouncil(["high_risk": highRisk]))
         let brief = "change_kind: design\nquestion: inspect\n" + (vendor.map { "author_vendor: \($0)\n" } ?? "")

@@ -120,6 +120,11 @@ private final class U29Wire: @unchecked Sendable {
         let r = try rig(synthesizer: true)
         try r.put("d.synthesis.fail")
         let v = try r.decided("INCOMPLETE", "synthesizer failed")
+        #expect(try r.sql("SELECT reason FROM preflights WHERE seat='d';") == "ok\n")
+        #expect(r.observations("d", "synthesis").count == 1)
+        for row in try r.rows(v, "votes") {
+            #expect(row["valid"] as? Bool == true); #expect(row["vote"] as? String == "approve")
+        }
         #expect(v["summary"] == nil)
         for seat in ["a", "b"] { #expect(r.observations(seat, "synthesis").isEmpty) }
     }
@@ -144,6 +149,10 @@ private final class U29Wire: @unchecked Sendable {
                 #expect(retry.contains("\nRETRY: 1"))
                 #expect(retry.contains("\nERROR: "))
                 #expect((v["summary"] as? String) == (repaired ? markdown : nil))
+                if configured && !repaired {
+                    #expect(try r.sql("SELECT reason FROM preflights WHERE seat='d';") == "ok\n")
+                    #expect(try r.sql("SELECT count(*) FROM seat_runs WHERE seat='d' AND exit_code=0;") == "0\n")
+                }
             }
         }
     }

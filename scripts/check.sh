@@ -44,7 +44,7 @@ lint_size() {
 # text and break copy-paste; user-facing text and docs use - " ' and ... only.
 lint_ascii() {
   local targets=() path hits
-  for path in README.md SECURITY.md CONTRIBUTING.md LOG.md AGENTS.md CLAUDE.md install.sh Package.swift .release.json .github docs Sources Tests scripts Support/Info.plist Support/toolchain; do
+  for path in README.md SECURITY.md CONTRIBUTING.md LOG.md AGENTS.md CLAUDE.md install.sh Package.swift .release.json .github docs Sources Tests scripts Support/Info.plist Support/toolchain Support/test-budget; do
     [[ -e $root/$path ]] && targets+=("$root/$path")
   done
   ((${#targets[@]})) || { fail "nothing to lint under $root"; return; }
@@ -99,9 +99,22 @@ scripts/sync-public-models.sh --check || fail "the embedded public model list is
 if ((!lint_only)); then
   cd "$repo"
   swift build --build-tests --scratch-path "$scratch" || fail "build failed"
+  # The test time is measured over the whole step, reruns included (AGENTS.md "The test time is measured globally").
+  started=$SECONDS
   scripts/test.sh --skip-build --scratch "$scratch" || fail "tests failed"
   python3 -I -B -m unittest discover -s Tests/Leaderboard || fail "leaderboard script tests failed"
   bash Tests/Acceptance/U15/test_wrapper.sh || fail "council wrapper test failed"
+  took=$((SECONDS - started))
+  budget=$(awk '$1 == "test-budget" { print $2 }' "$repo/Support/test-budget" 2>/dev/null) || budget=
+  if [[ $budget =~ ^[0-9]+$ ]]; then
+    if ((took > 10#$budget)); then
+      echo "check: tests took ${took}s, over the ${budget}s budget (Support/test-budget)" >&2
+    else
+      echo "check: tests took ${took}s (budget ${budget}s)"
+    fi
+  else
+    echo "check: tests took ${took}s (no budget in Support/test-budget)"
+  fi
 fi
 
 ((!failed)) && echo "check: ok"

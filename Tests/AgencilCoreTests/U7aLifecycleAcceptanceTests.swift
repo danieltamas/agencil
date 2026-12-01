@@ -5,6 +5,10 @@ import Testing
     @Test func verdictHasExactKeysAndTypesAndJSONEnvelope() throws {
         let r = try U7aRig(); try r.reply("a", u7aAnswer(claims: [u7aClaim()]))
         let v = try r.decided("PASS")
+        #expect(r.observations(nil, "synthesis").isEmpty)
+        let id = try #require(v["sitting"] as? String)
+        let result = try r.verdict(r.cli(["result", id, "--wait", "15"], exit: 0))
+        #expect(result["verdict"] as? String == "PASS")
         #expect(Set(v.keys) == Set(["sitting", "council", "state", "verdict", "reasons", "rule", "high_risk",
             "snapshot", "author_vendor", "votes", "claims", "minority", "independence", "mode"]))
         #expect(v["mode"] as? String == "review")
@@ -30,20 +34,6 @@ import Testing
             #expect(row.values.allSatisfy { $0 is String })
         }
     }
-    private func resultExit(_ expected: String, _ code: Int32) throws {
-        let r = try U7aRig()
-        if expected == "BLOCK" {
-            try r.reply("a", u7aAnswer("block")); try r.reply("b", u7aAnswer("block"))
-        } else if expected == "INCOMPLETE" {
-            try r.reply("a", u7aAnswer("abstain")); try r.reply("b", u7aAnswer("abstain"))
-        }
-        let v = try r.decided(expected); let id = try #require(v["sitting"] as? String)
-        let result = try r.verdict(r.cli(["result", id, "--wait", "15"], exit: code))
-        #expect(result["verdict"] as? String == expected)
-    }
-    @Test func resultPassExitsZero() throws { try resultExit("PASS", 0) }
-    @Test func resultBlockExitsOne() throws { try resultExit("BLOCK", 1) }
-    @Test func resultIncompleteExitsTwo() throws { try resultExit("INCOMPLETE", 2) }
     private func pending(_ r: U7aRig) throws -> String {
         for s in ["a", "b", "c"] { try r.put(s + ".blind.hold") }
         try r.put("pending.brief", "change_kind: design\nquestion: inspect\nauthor_vendor: google\n")
@@ -88,6 +78,7 @@ import Testing
         try r.reply("a", u7aAnswer(claims: [u7aClaim()]))
         try r.reply("b", "rebuttal", u7aAnswer(assessments: [u7aAssessment("support")]))
         let v = try r.decided("PASS")
+        #expect(try r.rows(v, "minority").isEmpty)
         let id = try #require(v["sitting"] as? String), snapshot = try #require(v["snapshot"] as? String)
         #expect(try r.sql("SELECT count(*) FROM runs WHERE id='\(id)' AND kind='sitting' AND snapshot_id='\(snapshot)';") == "1\n")
         #expect(try r.sql("SELECT count(*) FROM snapshots;") == "1\n")

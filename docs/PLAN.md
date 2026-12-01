@@ -45,7 +45,8 @@ Agencil 0.1.0 is published on GitHub and installed with its public install line 
 ## Layout
 
 Each unit is one branch, one PR, acceptance tests written by Codex first (from the "Acceptance" lines,
-hashed in the PR), reviewed by Codex with the defect classes pasted in.
+hashed in the PR), reviewed by Codex with the defect classes pasted in. The tests follow AGENTS.md "Tests do
+not proliferate", and the PR states the gate time before and after the unit (`scripts/check.sh` prints it).
 
 | Unit | Depends on | Touches |
 |------|------------|---------|

@@ -52,6 +52,22 @@ needed). Secrets live in the Keychain, never in files or logs.
   unit's "Acceptance" lines before the implementation, and hashed; the implementer never edits them. Every
   diff is reviewed by another vendor; P0-P2 findings are fixed and re-reviewed before merge. Paste the
   defect classes from MacMax `docs/LESSONS.md` section 9 into every review prompt.
+- **Tests do not proliferate** (owner rule 2026-12-01, after the suite reached 999 tests, 19.5k lines and a
+  7-minute gate that hung CI). The test author follows these, and the brief to Codex quotes them:
+  - One test per acceptance line, not one per combination. A parameterized case is kept only when it takes a
+    different code path; every look, size or harness at once is a layout or catalog guard's job, written once.
+  - Extend an existing test file before adding one. A revision of a unit (R2, R3, a fix) changes or replaces
+    its predecessor's tests; it does not add a parallel file that re-tests the same behavior.
+  - A test that drives a real process, broker or sandbox is added only when the behavior lives at that
+    boundary; logic is tested at the function.
+  - No test waits on the clock: a timeout is shortened through a test seam, never waited out
+    (`~/agent-os/rules/testing.md` rule 11).
+  - Tests are retired, not only added: Codex deletes or merges a test when it names the surviving test that
+    asserts the same behavior, and updates the hash manifests. The implementer still never edits tests.
+- **The test time is measured globally.** `scripts/check.sh` prints the wall time of the whole test step and
+  compares it with `Support/test-budget` (seconds, the owner sets it). Over budget is reported, not failed
+  (a loaded Mac must not flake the gate). A unit states the gate time before and after it; a unit that pushes
+  the gate over budget pays it back in the same unit, by retiring or speeding up tests.
 - **The UI standard is enforced by tests** (`docs/DESIGN.md`, "Enforcement"). Never silence a guard test;
   extend the kit instead.
 - **Fail closed** on every safety decision (who may wake a council, what may leave the Mac, what gets

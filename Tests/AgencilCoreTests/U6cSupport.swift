@@ -82,7 +82,7 @@ final class U6cHTTP: @unchecked Sendable {
         _ = withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(f, $0, &n) } }
         endpoint = "http://127.0.0.1:\(UInt16(bigEndian: a.sin_port))"
         group.enter()
-        DispatchQueue.global().async { [self] in
+        Thread.detachNewThread { [self] in
             defer { group.leave() }
             while true {
                 let c = accept(f, nil, nil); if c < 0 { break }
@@ -90,7 +90,13 @@ final class U6cHTTP: @unchecked Sendable {
             }
         }
     }
-    func stop() { shutdown(fd, SHUT_RDWR); close(fd); group.wait() }
+    func stop() {
+        shutdown(fd, SHUT_RDWR); close(fd)
+        // clock-wait: fixture teardown must report a stuck accept loop, never hang the suite.
+        if group.wait(timeout: .now() + 10) == .timedOut {
+            Issue.record("U6cHTTP accept loop did not stop within 10 seconds")
+        }
+    }
     func requests() -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return bodies }
     func seat(_ name: String = "primary", cap: Int? = 37, model: String = "test-model") -> [String: Any] {
         var c: [String: Any] = ["seconds": 20]; if let cap { c["tokens"] = cap }

@@ -32,9 +32,12 @@ import Testing
     }
     @Test func rebuttalOffUsesBlindVotesAndOnlyOneRound() throws {
         let r = try U7aRig(); try r.reply("a", u7aAnswer("block")); try r.reply("b", u7aAnswer("block"))
-        _ = try r.decided("BLOCK", "no majority")
+        let v = try r.decided("BLOCK", "no majority")
         #expect(r.observations(nil, "rebuttal").isEmpty)
         #expect(r.observations(nil, "blind").count == 3)
+        let id = try #require(v["sitting"] as? String)
+        let result = try r.verdict(r.cli(["result", id, "--wait", "15"], exit: 1))
+        #expect(result["verdict"] as? String == "BLOCK")
     }
     @Test func rebuttalVoteReplacesBlindVote() throws {
         let r = try U7aRig(); try r.configure(u7aCouncil(["rounds": ["rebuttal": true]]))
@@ -132,11 +135,5 @@ import Testing
         let v = try r.decided("PASS"); let m = try r.rows(v, "minority")
         #expect(m.count == 1); #expect(m.first?["claim"] as? String == "AG-1-1")
         #expect(m.first?["seat"] as? String == "a"); #expect(m.first?["vendor"] as? String == "openai")
-    }
-    @Test func majorityBackedClaimIsAbsentFromMinority() throws {
-        let r = try U7aRig(); try r.configure(u7aCouncil(["rounds": ["rebuttal": true]]))
-        try r.reply("a", u7aAnswer(claims: [u7aClaim()]))
-        try r.reply("b", "rebuttal", u7aAnswer(assessments: [u7aAssessment("support")]))
-        let v = try r.decided("PASS"); #expect(try r.rows(v, "minority").isEmpty)
     }
 }

@@ -1,0 +1,3 @@
+# Wall seconds for the whole test step of scripts/check.sh on the owner's Mac, reruns included.
+# Over budget is reported, not failed. Measured 2026-12-01: 413-417 s before the cleanup.
+test-budget 300

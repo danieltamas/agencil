@@ -11,15 +11,6 @@ import Testing
         return store
     }
 
-    @Test func presetFillCarriesVendorPlanAndHosted() {
-        let form = filled().seatForm
-        #expect(form.vendor == "zhipu")
-        #expect(form.plan == "free")
-        #expect(form.hosted == true)
-        #expect(form.harness == "opencode")
-        #expect(form.model == "opencode/glm-5.3-flash-free")
-    }
-
     @Test func editingTheModelDropsPresetDerivedFields() {
         let store = filled()
         store.seatForm.model = "opencode/some-paid-model"
@@ -50,6 +41,11 @@ import Testing
 
     @Test func writingTheSameModelBackIsNotAnEdit() {
         let store = filled()
+        #expect(store.seatForm.vendor == "zhipu")
+        #expect(store.seatForm.plan == "free")
+        #expect(store.seatForm.hosted == true)
+        #expect(store.seatForm.harness == "opencode")
+        #expect(store.seatForm.model == "opencode/glm-5.3-flash-free")
         store.seatForm.model = store.seatForm.model
         store.seatForm.harness = store.seatForm.harness
         #expect(store.seatForm.vendor == "zhipu")

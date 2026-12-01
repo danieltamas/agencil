@@ -121,7 +121,7 @@ final class U6aHTTP: @unchecked Sendable {
         }
         endpoint = "http://127.0.0.1:\(UInt16(bigEndian: addr.sin_port))"
         group.enter()
-        DispatchQueue.global().async { [self] in
+        Thread.detachNewThread { [self] in
             defer { group.leave() }
             while true {
                 let client = accept(socketFD, nil, nil)
@@ -136,7 +136,13 @@ final class U6aHTTP: @unchecked Sendable {
         let alreadyStopped = stopped
         stopped = true
         lock.unlock()
-        if !alreadyStopped { shutdown(fd, SHUT_RDWR); close(fd); group.wait() }
+        if !alreadyStopped {
+            shutdown(fd, SHUT_RDWR); close(fd)
+            // clock-wait: fixture teardown must report a stuck accept loop, never hang the suite.
+            if group.wait(timeout: .now() + 10) == .timedOut {
+                Issue.record("U6aHTTP accept loop did not stop within 10 seconds")
+            }
+        }
     }
     func requests() -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return received }
     private func serve(_ client: Int32, models: [String]) {

@@ -23,8 +23,11 @@ import Testing
             if !empty { await store.select(u31PageDate("2030-03-15")) }
             for look in Look.allCases {
                 Appearance.shared.look = look
-                try render(SettingsView(store: SettingsStore.demo(), pane: .costs), look: look,
-                           width: Size.settingsMin.width, height: Size.settingsMin.height)
+                // This demo root does not use the empty/populated CostsStore below.
+                if !empty {
+                    try render(SettingsView(store: SettingsStore.demo(), pane: .costs), look: look,
+                               width: Size.settingsMin.width, height: Size.settingsMin.height)
+                }
                 for group in CostGroup.allCases {
                     store.group = group
                     try render(CostsPane(store: store, open: { _ in }), look: look, width: width)

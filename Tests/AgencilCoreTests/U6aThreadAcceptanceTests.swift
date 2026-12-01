@@ -4,18 +4,6 @@ import Testing
 
 @Suite(.serialized)
 struct U6aThreadAcceptanceTests {
-    @Test func answeredResultAndStatusRemainReadableByCLI() throws {
-        let rig = try U6aRig()
-        let answer = try rig.answered(rig.ask())
-        let id = try #require(answer["thread"] as? String)
-        let result = try rig.cliData(["result", id, "--wait", "10"])
-        #expect(result["state"] as? String == "answered")
-        #expect(result["answer"] as? String == "u6a answer")
-        let status = try rig.cliData(["status", id])
-        #expect(status["state"] as? String == "answered")
-        #expect(answer["substituted"] is NSNull)
-    }
-
     @Test func shortCLIWaitReturnsPendingExitTwoThenLongResultAnswers() throws {
         let rig = try U6aRig(mode: "slow")
         let pending = try rig.cliData(["ask", "primary", "question", "--wait", "0"], exit: 2)
@@ -24,6 +12,13 @@ struct U6aThreadAcceptanceTests {
         let result = try rig.cliData(["result", id, "--wait", "10"])
         #expect(result["state"] as? String == "answered")
         #expect(result["answer"] as? String == "u6a answer")
+        #expect(result["substituted"] is NSNull)
+        // Read the already-completed thread as well as waiting for its answer.
+        let completed = try rig.cliData(["result", id, "--wait", "10"])
+        #expect(completed["state"] as? String == "answered")
+        #expect(completed["answer"] as? String == "u6a answer")
+        let status = try rig.cliData(["status", id])
+        #expect(status["state"] as? String == "answered")
     }
 
     @Test func nonzeroSeatExitIsFailedWithReasonAndCLIExitFour() throws {
