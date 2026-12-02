@@ -41,28 +41,14 @@ enum ClaudeLogin {
     }
 
     /// Through the process runner: the tool gets its own process group, the whole group dies at the deadline or when the
-    /// tool exits, and a run that passed the deadline is a failure even if it exits 0.
+    /// tool exits, and a run that passed the deadline is a failure even if it exits 0. Waited for on this thread
+    /// (docs/U42-SPEC.md): the read needs no thread of the cooperative pool, so a saturated pool cannot hold it.
     private static func read(tool: String) -> Data? {
         // Claude files its login under the owner's account name; a stale item of the same service can sit beside it.
         let argv = [tool, "find-generic-password", "-a", NSUserName(), "-s", service, "-w"]
-        let finished = DispatchSemaphore(value: 0)
-        let output = ReadOutput()
-        Task.detached { @Sendable in
-            output.value = try? await ProcessRunner().run(argv, environment: ["PATH": "/usr/bin:/bin"],
-                                                          timeout: readTimeout, gracePeriod: .seconds(1))
-            finished.signal()
-        }
-        finished.wait()
-        guard let result = output.value, result.status == 0 else { return nil }
-        return result.stdout
-    }
-
-    private final class ReadOutput: @unchecked Sendable {
-        private let lock = NSLock()
-        private var stored: ProcessOutput?
-        var value: ProcessOutput? {
-            get { lock.withLock { stored } }
-            set { lock.withLock { stored = newValue } }
-        }
+        guard let output = try? ProcessRunner().runBlocking(argv, environment: ["PATH": "/usr/bin:/bin"], timeout: readTimeout,
+                                                            gracePeriod: .seconds(1)),
+              output.status == 0 else { return nil }
+        return output.stdout
     }
 }

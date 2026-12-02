@@ -148,15 +148,10 @@ extension Broker {
         guard let gh = directories.map({ $0 + "/gh" }).first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return nil }
         let argv = [gh, "pr", "list", "--state", "open", "--label", label, "--json", "number,headRefOid", "--limit", "100"]
         let directory = URL(fileURLWithPath: repo).resolvingSymlinksInPath()
-        let done = DispatchSemaphore(value: 0)
-        let box = Box()
-        Task {
-            box.output = try? await ProcessRunner().run(argv, in: directory, environment: ["GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"],
-                                                        timeout: .seconds(20), gracePeriod: .seconds(2))
-            done.signal()
-        }
-        done.wait()
-        guard let output = box.output, output.status == 0,
+        // On this thread (docs/U42-SPEC.md): the listing needs no thread of the cooperative pool.
+        guard let output = try? ProcessRunner().runBlocking(argv, in: directory, environment: ["GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"],
+                                                            timeout: .seconds(20), gracePeriod: .seconds(2)),
+              output.status == 0,
               let list = (try? JSONSerialization.jsonObject(with: output.stdout)) as? [[String: Any]] else { return nil }
         var found: [(Int, String)] = []
         for item in list {
@@ -166,8 +161,6 @@ extension Broker {
         }
         return found
     }
-
-    private final class Box: @unchecked Sendable { var output: ProcessOutput? }
 
     // MARK: schedule
 

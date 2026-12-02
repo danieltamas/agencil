@@ -24,7 +24,8 @@ public struct ProcessRunner: Sendable {
     public init() {}
 
     /// `log` is called with the argv before anything is spawned. On timeout the group gets TERM, then KILL
-    /// after `gracePeriod`; a group that outlived its leader gets KILL too.
+    /// after `gracePeriod`; a group that outlived its leader gets KILL too. The wait runs on a thread of its own
+    /// (docs/U42-SPEC.md): a run holds no thread of the cooperative pool, so many runs at once cannot starve it.
     public func run(
         _ argv: [String],
         in directory: URL? = nil,
@@ -33,6 +34,47 @@ public struct ProcessRunner: Sendable {
         gracePeriod: Duration,
         log: @Sendable ([String]) -> Void = { _ in }
     ) async throws -> ProcessOutput {
+        // Called here, before the wait moves to its thread; nothing is spawned before it.
+        if !argv.isEmpty { log(argv) }
+        let cancelled = CancelFlag()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                Thread.detachNewThread {
+                    continuation.resume(with: Result {
+                        try execute(argv, in: directory, environment: environment, timeout: timeout, gracePeriod: gracePeriod,
+                                    log: { _ in }, cancelled: { cancelled.isSet })
+                    })
+                }
+            }
+        } onCancel: { cancelled.set() }
+    }
+
+    /// The same run, waited for on the calling thread. For synchronous callers (the broker's own threads): it needs no
+    /// pool thread at all, and the child is reaped before it returns, so nothing the caller releases afterwards (a
+    /// gate, a reservation) can outlive the process.
+    public func runBlocking(
+        _ argv: [String],
+        in directory: URL? = nil,
+        environment: [String: String] = [:],
+        timeout: Duration,
+        gracePeriod: Duration
+    ) throws -> ProcessOutput {
+        try execute(argv, in: directory, environment: environment, timeout: timeout, gracePeriod: gracePeriod,
+                    log: { _ in }, cancelled: { false })
+    }
+
+    private final class CancelFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set() { lock.withLock { value = true } }
+    }
+
+    private static let pollInterval: useconds_t = 5_000
+
+    private func execute(_ argv: [String], in directory: URL?, environment: [String: String], timeout: Duration,
+                         gracePeriod: Duration, log: ([String]) -> Void, cancelled: () -> Bool) throws -> ProcessOutput {
+        func checkCancellation() throws { if cancelled() { throw CancellationError() } }
         guard let program = argv.first else { throw Failure.spawnFailed("empty argv") }
         log(argv)
         var env = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
@@ -59,7 +101,7 @@ public struct ProcessRunner: Sendable {
             let (sum, wrapped) = spawnedAt.addingReportingOverflow(budget)
             let deadline = wrapped ? UInt64.max : sum
             exitWait: while true {
-                try Task.checkCancellation()
+                try checkCancellation()
                 drain()
                 switch Self.liveness(child.pid) {
                 case .exited:
@@ -72,19 +114,19 @@ public struct ProcessRunner: Sendable {
                 }
                 if overLimit() || mach_absolute_time() >= deadline {
                     let limited = overLimit()
-                    try await Self.terminate(child.pid, gracePeriod: gracePeriod)
+                    try Self.terminate(child.pid, gracePeriod: gracePeriod, cancelled: cancelled)
                     owned = false
-                    try Task.checkCancellation()
+                    try checkCancellation()
                     throw limited ? Failure.outputLimit : Failure.timedOut
                 }
-                try await Task.sleep(for: .milliseconds(5))
+                usleep(Self.pollInterval)
             }
             // The group belongs to this run: whatever the leader left behind goes with it, before the leader is reaped.
             Self.killAll(child.pid)
             drain()
             let status = Self.reap(child.pid)
             owned = false
-            try Task.checkCancellation()
+            try checkCancellation()
             guard let status else { throw Failure.waitFailed(ECHILD) }
             if overLimit() { throw Failure.outputLimit }
             return ProcessOutput(status: Self.exitCode(status), stdout: out, stderr: String(decoding: err, as: UTF8.self))
@@ -100,7 +142,8 @@ public struct ProcessRunner: Sendable {
     }
 
     /// TERM the group, wait out the grace period for the leader, then KILL whatever is left of the group, and reap.
-    private static func terminate(_ pid: pid_t, gracePeriod: Duration) async throws {
+    /// A cancellation during the grace period stops the wait at once; the caller's cleanup then KILLs and reaps.
+    private static func terminate(_ pid: pid_t, gracePeriod: Duration, cancelled: () -> Bool) throws {
         killpg(pid, SIGTERM)
         let deadline = ContinuousClock.now + gracePeriod
         while ContinuousClock.now < deadline {
@@ -109,7 +152,8 @@ public struct ProcessRunner: Sendable {
             case .exited: killAll(pid); _ = reap(pid); return
             case .lost(let code): throw Failure.waitFailed(code)
             }
-            try await Task.sleep(for: .milliseconds(5))
+            if cancelled() { throw CancellationError() }
+            usleep(pollInterval)
         }
         killAll(pid)
         _ = reap(pid)

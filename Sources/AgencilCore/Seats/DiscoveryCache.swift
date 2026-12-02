@@ -3,6 +3,9 @@ import Foundation
 /// Harness probes kept for ten minutes (docs/AGENT-API.md step 3); older than that, the next ask probes again.
 final class DiscoveryCache: @unchecked Sendable {
     private static let lifetime: TimeInterval = 600
+    /// How long a refresh may take (docs/U42-SPEC.md). Past it the previous probes stay, and the next call tries again;
+    /// the probes' processes run on threads of their own and end at their own timeouts.
+    private static let refreshLimit: Duration = .seconds(60)
     private let lock = NSLock()
     private let refreshing = NSLock()
     private var probes: [String: HarnessProbe] = [:]
@@ -71,15 +74,11 @@ final class DiscoveryCache: @unchecked Sendable {
             directories = directories.filter { $0.path.hasPrefix(home.path + "/") }
             if let prefix = environment["AGENCIL_PATH_PREFIX"] { directories.insert(URL(fileURLWithPath: prefix), at: 0) }
         }
-        let finished = DispatchSemaphore(value: 0)
-        let box = ProbeBox()
-        Task.detached { @Sendable [directories, known] in
-            box.set((try? await HarnessDiscovery().discover(catalog: catalog, searchPath: directories,
-                                                            knownInstallDirectories: known, environment: environment)) ?? [])
-            finished.signal()
-        }
-        finished.wait()
-        let found = box.value
+        // Bounded (docs/U42-SPEC.md): a refresh that did not finish in time leaves the last probes and their time as they were.
+        guard let found = Blocking.run(limit: Self.refreshLimit, environment: environment, { [directories, known] in
+            (try? await HarnessDiscovery().discover(catalog: catalog, searchPath: directories,
+                                                    knownInstallDirectories: known, environment: environment)) ?? []
+        }) else { return }
         lock.withLock {
             (probes, carried) = Self.merge(previous: probes, fresh: Dictionary(found.map { ($0.kind, $0) }, uniquingKeysWith: { first, _ in first }),
                                            carried: carried)
@@ -108,11 +107,4 @@ final class DiscoveryCache: @unchecked Sendable {
         }
         return (merged, nowCarried)
     }
-}
-
-private final class ProbeBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var probes: [HarnessProbe] = []
-    var value: [HarnessProbe] { lock.withLock { probes } }
-    func set(_ new: [HarnessProbe]) { lock.withLock { probes = new } }
 }

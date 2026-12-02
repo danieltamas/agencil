@@ -3,6 +3,7 @@
 - CI on GitHub stops after 75 minutes instead of hanging for 6 hours, and a test pass that hangs prints its process tree and stacks before it fails. Agencil builds with Xcode 27.2 (Swift 6.4).
 - Confined seats can run `git` and the other developer tools when Xcode is not at `/Applications/Xcode.app` (an `xcodes` install, Xcode-beta, a renamed copy): the seat's sandbox now also reads the Xcode bundle that `DEVELOPER_DIR` or `xcode-select` points at. Before, every such tool failed inside the seat with "xcrun: error" (U41).
 - The test suite is cleaned and held to a rule: duplicate tests are retired, revisions replace their predecessor's tests instead of adding new files, and `scripts/check.sh` prints the whole test time against a budget in `Support/test-budget`. The test servers behind the U6 suites no longer wait forever for a thread.
+- Agencil no longer hangs when its worker threads are all busy (most likely on a Mac with few cores): running a tool (the Claude login read, a seat preflight probe, the pull-request poll) no longer needs a shared worker thread, and a harness discovery refresh gives up after 60 s and keeps what it had. This also ends the CI hang on GitHub's 3-core runners (U42).
 
 ## 0.8.5 (2026-12-01)
 

@@ -240,16 +240,12 @@ extension Broker {
 
     private func runProcess(_ argv: [String], directory: URL?, environment: [String: String],
                             timeout: Duration) -> Result<ProcessOutput, ProcessRunner.Failure> {
-        let finished = DispatchSemaphore(value: 0)
-        let box = ProcessResultBox()
-        Task.detached { @Sendable in
-            do { box.value = .success(try await ProcessRunner().run(argv, in: directory, environment: environment, timeout: timeout, gracePeriod: Self.probeGrace)) }
-            catch let failure as ProcessRunner.Failure { box.value = .failure(failure) }
-            catch { box.value = .failure(.spawnFailed(String(describing: error))) }
-            finished.signal()
-        }
-        finished.wait()
-        return box.value ?? .failure(.spawnFailed("the probe produced no result"))
+        // On this thread (docs/U42-SPEC.md): no pool thread is needed, and the probe is reaped before the caller releases
+        // the opencode gate or the capacity it holds.
+        do { return .success(try ProcessRunner().runBlocking(argv, in: directory, environment: environment, timeout: timeout,
+                                                             gracePeriod: Self.probeGrace)) }
+        catch let failure as ProcessRunner.Failure { return .failure(failure) }
+        catch { return .failure(.spawnFailed(String(describing: error))) }
     }
 
     private static func byName(_ standings: [PreflightStanding]) -> [String: PreflightStanding] {
@@ -279,13 +275,4 @@ private final class StandingBox: @unchecked Sendable {
     private var standings: [String: PreflightStanding] = [:]
     func set(_ standing: PreflightStanding) { lock.withLock { standings[standing.seat] = standing } }
     func get(_ seat: String) -> PreflightStanding? { lock.withLock { standings[seat] } }
-}
-
-private final class ProcessResultBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: Result<ProcessOutput, ProcessRunner.Failure>?
-    var value: Result<ProcessOutput, ProcessRunner.Failure>? {
-        get { lock.withLock { stored } }
-        set { lock.withLock { stored = newValue } }
-    }
 }

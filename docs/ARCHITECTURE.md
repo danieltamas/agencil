@@ -112,6 +112,9 @@ both. Superset and Paradev wrapper folders are skipped, since a wrapper cannot f
 - `docs/DESIGN.md`: the UI standard, enforced by layout and source-scanning tests.
 - `LedgerSchema.swift`: an ordered list of migrations; a ledger only moves forward.
 - Fail closed on every safety decision. Display may go stale; a mutation never runs on an unknown state.
+- A process wait never holds a thread of the cooperative pool: `ProcessRunner` polls on a thread of its own
+  (`runBlocking` on the caller's), and other synchronous waits on async work go through `Blocking.run(limit:)`, so
+  a saturated pool (3 threads on a 3-core Mac) cannot hang the broker (docs/U42-SPEC.md).
 
 ## State and secrets
 
