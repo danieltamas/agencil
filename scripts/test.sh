@@ -18,6 +18,9 @@ while (($#)); do
 done
 log="$scratch/last-run.log"
 mkdir -p "$scratch"
+# TEST_SKIP (a regex over test names, CI only) leaves out the tests that need the owner's Mac: the real sandbox,
+# layout at a trackpad's overlay scrollbars, built assets. The local gate runs them all.
+if [[ -n ${TEST_SKIP:-} ]]; then extra+=(--skip "$TEST_SKIP"); skip=(--skip "$TEST_SKIP"); else skip=(); fi
 
 # TEST_DEADLINE (seconds, CI only) bounds the parallel pass. A pass that outlives it is a hang: the stacks and
 # the process tree are printed, the runner is killed and the gate fails without a rerun. A runner's output
@@ -159,16 +162,16 @@ while IFS= read -r name; do
     type=$(grep -rh -A1 -F "@Suite(\"$name\"" Tests | sed -nE 's/^(final )?(struct|class|actor|enum) ([A-Za-z0-9_]+).*/\3/p' | head -1)
     if [[ -z $type ]]; then
       echo "test.sh: no type found for suite \"$name\", running the suite again serially" >&2
-      exec swift test --skip-build --no-parallel --scratch-path "$scratch"
+      exec swift test --skip-build --no-parallel "${skip[@]+"${skip[@]}"}" --scratch-path "$scratch"
     fi
     suites+=("$type")
   fi
 done <<< "$names"
 if [[ ${#suites[@]} -eq 0 ]]; then
   echo "test.sh: no failed suite named in the log, running the suite again serially" >&2
-  exec swift test --skip-build --no-parallel --scratch-path "$scratch"
+  exec swift test --skip-build --no-parallel "${skip[@]+"${skip[@]}"}" --scratch-path "$scratch"
 fi
 
 filter=$(IFS='|'; echo "${suites[*]}")
 echo "test.sh: running again serially: ${suites[*]}" >&2
-exec swift test --skip-build --no-parallel --scratch-path "$scratch" --filter "$filter"
+exec swift test --skip-build --no-parallel "${skip[@]+"${skip[@]}"}" --scratch-path "$scratch" --filter "$filter"

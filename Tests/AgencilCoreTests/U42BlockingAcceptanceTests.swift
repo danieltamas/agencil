@@ -45,13 +45,13 @@ struct U42BlockingAcceptanceTests {
 
             do {
                 // clock-wait: ceiling for producing enough output to hit the limit, not a sleep.
-                _ = try runner.runBlocking(["/usr/bin/yes"], timeout: .seconds(10), gracePeriod: .milliseconds(50))
+                _ = try runner.runBlocking(["/usr/bin/yes"], timeout: .seconds(60), gracePeriod: .milliseconds(50))
                 Issue.record("Unlimited output returned success")
             } catch { #expect((error as? ProcessRunner.Failure) == .outputLimit) }
         }
         do {
             // clock-wait: compare the async output-limit failure using the same command and ceiling.
-            _ = try await runner.run(["/usr/bin/yes"], timeout: .seconds(10), gracePeriod: .milliseconds(50))
+            _ = try await runner.run(["/usr/bin/yes"], timeout: .seconds(60), gracePeriod: .milliseconds(50))
             Issue.record("Unlimited async output returned success")
         } catch { #expect((error as? ProcessRunner.Failure) == .outputLimit) }
     }

@@ -32,3 +32,6 @@ jobs:
         env:
           # The parallel pass prints stacks and fails when it runs past this (scripts/test.sh).
           TEST_DEADLINE: "2400"
+          # Tests that need the owner's Mac, run by the local gate only: sandbox-exec exits 1 on the GitHub VM,
+          # its permanent scrollbars take 15 px from every layout, and the menu bar frames are not built there.
+          TEST_SKIP: "realSandbox|renderedFramesAndMeshAreDeterministic|composeFitsPanelWithEightChipsAndLongQuestionInEveryLook|costsFollowBudgetsAndRenderAtMinimumSizeInEveryLook|eightPastedImagesAndLongQuestionFitEveryLook|longPositionAndCruxFitPanelWidth|longSynthesisFitsPanelWithoutHorizontalScrolling|sixLongFollowupsEightSeatsAndDraftFitEveryLookWithoutHorizontalScroll"
